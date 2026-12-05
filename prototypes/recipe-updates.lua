@@ -1,4 +1,4 @@
-function containsValue(array, value)
+local function containsValue(array, value)
     if not value then
         return false
     end
@@ -11,7 +11,7 @@ function containsValue(array, value)
     return false
 end
 
-function create_category_if_not_exists(name)
+local function create_category_if_not_exists(name)
     if not data.raw["recipe-category"][name] then
         data:extend({
             {
@@ -22,30 +22,38 @@ function create_category_if_not_exists(name)
     end
 end
 
-function change_to_category(item)
-    for _, recipe in pairs(data.raw["recipe"]) do
-        if recipe.results then
-            -- Ignore hidden, recycling, or explicitly opted-out recipes
-            if recipe.hidden or (recipe.categories and containsValue(recipe.categories, "recycling")) or recipe.castra_prime_ignore then
-                goto continueRecipe
-            end
-            for _, result in pairs(recipe.results) do
-                if result.name == item.name then
-                    if not recipe.categories then
-                        recipe.categories = {"castra-crafting"}
-                        break
-                    elseif string.sub(recipe.categories[1], 1, 7) ~= "castra-" then
-                        create_category_if_not_exists("castra-" .. recipe.categories[1])
-                        recipe.categories[1] = "castra-" .. recipe.categories[1]
-                        break
-                    else
-                        break
-                    end
+-- Result name -> the recipes that produce it, in pairs(data.raw["recipe"]) order.
+-- Built once: a full recipe scan for each item is slow in large mod packs.
+local recipes_by_result = {}
+for _, recipe in pairs(data.raw["recipe"]) do
+    if recipe.results then
+        for _, result in pairs(recipe.results) do
+            if result.name then
+                local recipes = recipes_by_result[result.name]
+                if not recipes then
+                    recipes = {}
+                    recipes_by_result[result.name] = recipes
+                end
+                if recipes[#recipes] ~= recipe then
+                    table.insert(recipes, recipe)
                 end
             end
-            ::continueRecipe::
         end
-    end    
+    end
+end
+
+local function change_to_category(item)
+    for _, recipe in ipairs(recipes_by_result[item.name] or {}) do
+        -- Ignore hidden, recycling, or explicitly opted-out recipes
+        if not (recipe.hidden or (recipe.categories and containsValue(recipe.categories, "recycling")) or recipe.castra_prime_ignore) then
+            if not recipe.categories then
+                recipe.categories = {"castra-crafting"}
+            elseif string.sub(recipe.categories[1], 1, 7) ~= "castra-" then
+                create_category_if_not_exists("castra-" .. recipe.categories[1])
+                recipe.categories[1] = "castra-" .. recipe.categories[1]
+            end
+        end
+    end
 end
 
 for _, item in pairs(data.raw["capsule"]) do
